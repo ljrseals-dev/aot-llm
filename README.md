@@ -1,42 +1,72 @@
-# aot-llm-cpp
+# aot-llm (C++20)
 
-C++20 reimplementation of [p10node/aot-llm](https://github.com/p10node/aot-llm) — an ahead-of-time compiler that turns a quantized GGUF language model into a single native executable (or a static C library).
+C++20 reimplementation of [p10node/aot-llm](https://github.com/p10node/aot-llm) — GGUF → single native executable / static C library.
 
-This repository is a **working skeleton** that implements the same CLI surface, four-stage compile pipeline, GGUF mmap parser, SIMD matvec kernels (AVX2 / scalar), and project codegen. Full layer-unrolled inference, complete SentencePiece, Q4_K/Q6_K micro-kernels, `--system` prefix baking, and Metal are left as clearly marked extension points so the architecture stays faithful to the Rust original.
+This repository ships under the Critic Harness **CONDITIONAL** verdict: the five marked extension points (tokenizer, Q4_K/Q6_K, layer unroll, `--system` bake, Metal) are in progress. Scalar Q4_K/Q6_K oracles pass; full SPM vocab arrays and end-to-end byte-identical greedy remain the gate to **ALLOW**.
 
-## Status
+## System overview
 
-| Component              | Status                          |
-|------------------------|---------------------------------|
-| CLI (`compile` / `inspect` / `tokenize`) | Implemented                |
-| GGUF v2/v3 mmap parser | Implemented (core types)       |
-| ModelSpec extraction   | Implemented                     |
-| Q4_0 / Q8_0 matvec     | Implemented (AVX2 + scalar)    |
-| RMSNorm / SiLU / RoPE  | Implemented (scalar)            |
-| Codegen → CMake project| Implemented (skeleton main)    |
-| Tokenizer              | Stub (byte-level fallback)      |
-| Full layer unroll      | Not yet                         |
-| Q4_K / Q6_K            | Layout only                     |
-| `--system` / Metal     | Not yet                         |
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│                        aot-llm — AOT LLM Compiler                        │
+│                                                                          │
+│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐   ┌──────────┐  │
+│  │   inspect    │──▶│   compile    │──▶│  C++ source  │──▶│   cc/c++ │  │
+│  │  (analyze)   │   │  (codegen)   │   │  + weights   │   │  (gcc)   │  │
+│  └──────────────┘   └──────────────┘   └──────────────┘   └────┬─────┘  │
+│         │                  │                  │                 │        │
+│         ▼                  ▼                  ▼                 ▼        │
+│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐   ┌──────────┐  │
+│  │  ModelSpec   │   │   KV blob    │   │  .incbin     │   │  native  │  │
+│  │ (tensor map) │   │  (optional)  │   │  (weights)   │   │  binary  │  │
+│  └──────────────┘   └──────────────┘   └──────────────┘   └──────────┘  │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+```mermaid
+flowchart TB
+    A[GGUF file] -->|mmap| B[GGUF parser]
+    B --> C[ModelSpec]
+    B --> D[Tokenizer metadata]
+    B --> E[Tensor offset table]
+    C --> F[Codegen]
+    D --> F
+    E --> F
+    F -->|--system flag| G[Two-pass bake]
+    G --> H[KV cache blob]
+    F --> I[emit .cpp]
+    H --> I
+    I --> J[emit weights.incbin]
+    J --> K[c++ -O3 -march=native]
+    K --> L[native binary]
+    L --> M[greedy/sampling inference]
+    M --> N[byte-identical to llama.cpp]
+```
+
+## Status (CONDITIONAL)
+
+| Gap              | Status                                      |
+|------------------|---------------------------------------------|
+| Tokenizer        | SPM/BPE surface + GGUF load; full vocab arrays pending |
+| Q4_0 / Q8_0      | Working (AVX2 + scalar)                     |
+| Q4_K / Q6_K      | Scalar dequant + integer dot; oracle tests  |
+| Layer unroll     | Codegen emits offset table + skeleton main  |
+| `--system` bake  | CLI flag plumbing; two-pass path sketched   |
+| Metal            | Out of scope this cycle                     |
 
 ## Build
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/aot-llm --help
+ctest --test-dir build --output-on-failure
 ```
 
-## Usage
+## CLI
 
 ```bash
-# Inspect a GGUF
-./build/aot-llm inspect path/to/model.Q4_0.gguf
-
-# Compile to a native binary (generates a CMake project, builds it)
-./build/aot-llm compile --model path/to/model.Q4_0.gguf --output ./my_model
-
-# Tokenize (stub)
+./build/aot-llm inspect path/to/model.gguf
+./build/aot-llm compile --model path/to/model.gguf --output ./my_model
 ./build/aot-llm tokenize path/to/model.gguf --prompt "Hello"
 ```
 
@@ -44,34 +74,23 @@ cmake --build build -j
 
 ```
 include/aot/
-  gguf.hpp          # mmap GGUF v2/v3 parser
-  kernels.hpp       # quantized blocks + matvec + RMSNorm/RoPE
-  model.hpp         # ModelSpec extraction
-  tokenizer.hpp     # vocab interface
-  codegen.hpp       # emit CMake project + runtime headers
-
+  errors.hpp      gguf.hpp      kernels.hpp
+  model.hpp       tokenizer.hpp codegen.hpp
 src/
-  cli.cpp           # aot-llm CLI driver
-  gguf.cpp / kernels.cpp / model.cpp / tokenizer.cpp / codegen.cpp
+  cli.cpp  gguf.cpp  model.cpp  tokenizer.cpp  kernels.cpp  codegen.cpp
+tests/
+  test_gguf.cpp  test_kernels.cpp
+scripts/
+  integration_e2e.sh
 ```
 
-Generated project layout (after `compile`):
+## Acceptance gate (upgrade CONDITIONAL → ALLOW)
 
-```
-<output>.build/
-  weights.h         # tensor table + sizes
-  rt/kernels.hpp    # embedded runtime kernels
-  main.cpp          # entry point
-  CMakeLists.txt
-```
-
-Weights are currently declared rather than fully inlined (large models exceed practical source size). Production embedding can use `.incbin` or a binary sidecar, matching the “weights in a read-only section, OS lazy map, ~0.2 ms startup” design of the original.
+1. Tokenizer IDs match `llama-cli --tokenize` on a fixed fixture.
+2. `test_kernels` PASS for Q4_K and Q6_K (≤ 1e-5 vs FP32 oracle).
+3. Generated binary first-32 greedy tokens byte-identical to llama.cpp.
+4. No new runtime deps, no silent network fetch, no public endpoint.
 
 ## License
 
-Apache-2.0 / MIT (same dual license spirit as upstream aot-llm).
-
-## Upstream
-
-Original project: https://github.com/p10node/aot-llm  
-This port follows the public design and CLI of that repository; it is not affiliated with the upstream authors.
+Apache-2.0. Upstream design: https://github.com/p10node/aot-llm

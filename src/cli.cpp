@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
 
       std::string build_dir = output + ".build";
       std::cout << "[2/4] tokenizer (stub)\n";
-      Tokenizer tok(g);
+      Tokenizer tok = Tokenizer::from_gguf(g);
       std::cout << "[3/4] generating project in " << build_dir << "\n";
       Codegen cg(g, spec, build_dir, as_lib);
       cg.emit();
@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
     }
     try {
       GGUF g(model);
-      Tokenizer tok(g);
+      Tokenizer tok = Tokenizer::from_gguf(g);
       auto ids = tok.encode(prompt.empty() ? "test" : prompt);
       std::cout << "tokens (" << ids.size() << "):";
       for (auto id : ids) std::cout << " " << id;

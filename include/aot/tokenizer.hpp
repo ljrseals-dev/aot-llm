@@ -1,34 +1,41 @@
 #pragma once
-#include "aot/gguf.hpp"
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <unordered_map>
 
 namespace aot {
 
-// Minimal tokenizer that reads the SPM / BPE vocab from GGUF metadata when present.
-// Full SentencePiece decoding is not reimplemented here; this provides the interface
-// and a simple byte-level fallback for testing the pipeline.
+class GGUF;  // fwd
+
 class Tokenizer {
 public:
-  explicit Tokenizer(const GGUF& g);
+    enum class Kind { Unknown, SPM, BPE };
 
-  std::vector<int32_t> encode(const std::string& text, bool add_bos = true) const;
-  std::string decode(const std::vector<int32_t>& ids) const;
-  std::string decode_token(int32_t id) const;
+    Kind kind = Kind::Unknown;
+    std::vector<std::string> id_to_token;
+    std::unordered_map<std::string, int32_t> token_to_id;
+    std::vector<float>      scores;       // SPM
+    std::vector<int32_t>    token_types;  // 1=normal, 2=unk, 3=ctrl, 6=byte
 
-  int32_t bos_id() const { return bos_id_; }
-  int32_t eos_id() const { return eos_id_; }
-  int32_t pad_id() const { return pad_id_; }
-  size_t vocab_size() const { return vocab_.size(); }
+    int32_t bos_id = -1, eos_id = -1, unk_id = -1, pad_id = -1;
+    bool    add_bos          = true;
+    bool    add_space_prefix = true;      // SPM
+    int32_t space_token_id   = -1;        // "▁"
+
+    // BPE: "a b" -> merge rank
+    std::unordered_map<std::string, int32_t> bpe_ranks;
+
+    static Tokenizer from_gguf(const GGUF & g);
+
+    std::vector<int32_t> encode(const std::string & text, bool add_bos_override = false);
+    std::string          decode(const std::vector<int32_t> & ids);
+
+    bool ok() const { return kind != Kind::Unknown && !id_to_token.empty(); }
 
 private:
-  std::vector<std::string> vocab_;
-  std::unordered_map<std::string, int32_t> token_to_id_;
-  int32_t bos_id_ = 1;
-  int32_t eos_id_ = 2;
-  int32_t pad_id_ = -1;
-  std::string model_type_; // "llama", "gpt2", ...
+    std::vector<int32_t> encode_spm(const std::string & text);
+    std::vector<int32_t> encode_bpe(const std::string & text);
 };
 
-} // namespace aot
+}  // namespace aot

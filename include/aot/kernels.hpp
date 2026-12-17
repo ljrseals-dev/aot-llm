@@ -75,3 +75,13 @@ void rope(float* q, float* k, int n_heads, int head_dim, int pos, float theta = 
 std::string kernel_backend_name();
 
 } // namespace aot
+
+// Q4_K / Q6_K scalar reference (oracle + integer path)
+void  dequantize_row_q4_K(const void * src, float * y, int k);
+void  dequantize_row_q6_K(const void * src, float * y, int k);
+float dot_q4_K_q8_K       (const void * w, const void * a, int n_blocks);
+float dot_q6_K_q8_K       (const void * w, const void * a, int n_blocks);
+void  quantize_row_q8_K   (const float * x, void * out, int k);
+
+enum class QType { Q4_0, Q4_K, Q6_K, Q8_0, F32 };
+void matvec_qt(QType t, const void * w, const float * x, float * y, int rows, int cols);
