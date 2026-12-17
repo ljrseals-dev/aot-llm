@@ -35,6 +35,10 @@ if(AOT_BUILD_TESTS)
   add_executable(test_kernels tests/test_kernels.cpp)
   target_link_libraries(test_kernels PRIVATE aot_core)
   add_test(NAME test_kernels COMMAND test_kernels)
+
+  add_executable(test_tokenizer tests/test_tokenizer.cpp)
+  target_link_libraries(test_tokenizer PRIVATE aot_core)
+  add_test(NAME test_tokenizer COMMAND test_tokenizer)
 endif()
 
 install(TARGETS aot-llm RUNTIME DESTINATION bin)

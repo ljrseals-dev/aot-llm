@@ -273,6 +273,88 @@ float GGUF::get_f32(const std::string& key, float def) const {
   return def;
 }
 
+
+bool GGUF::get_bool(const std::string& key, bool def) const {
+  auto it = kv_raw_.find(key);
+  if (it == kv_raw_.end()) return def;
+  const auto& raw = it->second;
+  if (raw.size() < 5) return def;
+  uint32_t t = read_u32(raw.data());
+  if (static_cast<GGUFType>(t) != GGUFType::BOOL) return def;
+  return raw[4] != 0;
+}
+
+std::vector<std::string> GGUF::get_string_array(const std::string& key) const {
+  std::vector<std::string> out;
+  auto it = kv_raw_.find(key);
+  if (it == kv_raw_.end()) return out;
+  const auto& raw = it->second;
+  if (raw.size() < 4 + 4 + 8) return out;
+  uint32_t t = read_u32(raw.data());
+  if (static_cast<GGUFType>(t) != GGUFType::ARRAY) return out;
+  const uint8_t* p = raw.data() + 4;
+  uint32_t et = read_u32(p); p += 4;
+  if (static_cast<GGUFType>(et) != GGUFType::STRING) return out;
+  uint64_t n = read_u64(p); p += 8;
+  const uint8_t* end = raw.data() + raw.size();
+  out.reserve(static_cast<size_t>(n));
+  for (uint64_t i = 0; i < n; ++i) {
+    if (p + 8 > end) break;
+    uint64_t len = read_u64(p); p += 8;
+    if (p + len > end) break;
+    out.emplace_back(reinterpret_cast<const char*>(p), static_cast<size_t>(len));
+    p += len;
+  }
+  return out;
+}
+
+std::vector<float> GGUF::get_f32_array(const std::string& key) const {
+  std::vector<float> out;
+  auto it = kv_raw_.find(key);
+  if (it == kv_raw_.end()) return out;
+  const auto& raw = it->second;
+  if (raw.size() < 4 + 4 + 8) return out;
+  uint32_t t = read_u32(raw.data());
+  if (static_cast<GGUFType>(t) != GGUFType::ARRAY) return out;
+  const uint8_t* p = raw.data() + 4;
+  uint32_t et = read_u32(p); p += 4;
+  if (static_cast<GGUFType>(et) != GGUFType::FLOAT32) return out;
+  uint64_t n = read_u64(p); p += 8;
+  const uint8_t* end = raw.data() + raw.size();
+  out.reserve(static_cast<size_t>(n));
+  for (uint64_t i = 0; i < n && p + 4 <= end; ++i) {
+    out.push_back(read_f32(p)); p += 4;
+  }
+  return out;
+}
+
+std::vector<int32_t> GGUF::get_i32_array(const std::string& key) const {
+  std::vector<int32_t> out;
+  auto it = kv_raw_.find(key);
+  if (it == kv_raw_.end()) return out;
+  const auto& raw = it->second;
+  if (raw.size() < 4 + 4 + 8) return out;
+  uint32_t t = read_u32(raw.data());
+  if (static_cast<GGUFType>(t) != GGUFType::ARRAY) return out;
+  const uint8_t* p = raw.data() + 4;
+  uint32_t et = read_u32(p); p += 4;
+  uint64_t n = read_u64(p); p += 8;
+  const uint8_t* end = raw.data() + raw.size();
+  out.reserve(static_cast<size_t>(n));
+  auto ety = static_cast<GGUFType>(et);
+  if (ety == GGUFType::INT32 || ety == GGUFType::UINT32) {
+    for (uint64_t i = 0; i < n && p + 4 <= end; ++i) {
+      out.push_back(static_cast<int32_t>(read_u32(p))); p += 4;
+    }
+  } else if (ety == GGUFType::INT8 || ety == GGUFType::UINT8) {
+    for (uint64_t i = 0; i < n && p + 1 <= end; ++i) {
+      out.push_back(static_cast<int32_t>(*p++)); 
+    }
+  }
+  return out;
+}
+
+
 std::string GGUF::architecture() const {
   return get_string("general.architecture", "unknown");
 }

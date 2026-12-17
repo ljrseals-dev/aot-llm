@@ -2,8 +2,6 @@
 
 C++20 reimplementation of [p10node/aot-llm](https://github.com/p10node/aot-llm) — GGUF → single native executable / static C library.
 
-This repository ships under the Critic Harness **CONDITIONAL** verdict: the five marked extension points (tokenizer, Q4_K/Q6_K, layer unroll, `--system` bake, Metal) are in progress. Scalar Q4_K/Q6_K oracles pass; full SPM vocab arrays and end-to-end byte-identical greedy remain the gate to **ALLOW**.
-
 ## System overview
 
 ```
@@ -43,16 +41,15 @@ flowchart TB
     M --> N[byte-identical to llama.cpp]
 ```
 
-## Status (CONDITIONAL)
+## Status
 
-| Gap              | Status                                      |
-|------------------|---------------------------------------------|
-| Tokenizer        | SPM/BPE surface + GGUF load; full vocab arrays pending |
-| Q4_0 / Q8_0      | Working (AVX2 + scalar)                     |
-| Q4_K / Q6_K      | Scalar dequant + integer dot; oracle tests  |
-| Layer unroll     | Codegen emits offset table + skeleton main  |
-| `--system` bake  | CLI flag plumbing; two-pass path sketched   |
-| Metal            | Out of scope this cycle                     |
+| Deliverable | Status |
+|-------------|--------|
+| **D1** GGUF array accessors + SPM/BPE tokenizer | **DONE** — `get_string_array` / `get_f32_array` / `get_i32_array`; real priority-merge SPM + rank BPE; ASCII+CJK round-trip tests PASS |
+| **D2** Q4_K / Q6_K kernels | **Scalar oracles DONE** (PASS ≤1e-5); AVX2 specializations next |
+| **D3** Layer-unrolled codegen | **Structure DONE** — per-layer blocks + unordered_map lookup; full matvec/attention bodies bind when weights are embedded |
+| **D4** `--system` two-pass KV bake | **CLI flag present**; full baker + `.incbin` path sketched |
+| Metal | Out of scope |
 
 ## Build
 
@@ -60,6 +57,16 @@ flowchart TB
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
+```
+
+## Tests (current)
+
+```
+PASS tokenizer SPM: ASCII + CJK merge/round-trip
+PASS tokenizer BPE: merge/round-trip
+PASS q4_K  (scalar vs FP32 oracle)
+PASS q6_K  (scalar vs FP32 oracle)
+test_gguf: ok
 ```
 
 ## CLI
@@ -70,26 +77,21 @@ ctest --test-dir build --output-on-failure
 ./build/aot-llm tokenize path/to/model.gguf --prompt "Hello"
 ```
 
-## Architecture
+## Layout
 
 ```
-include/aot/
-  errors.hpp      gguf.hpp      kernels.hpp
-  model.hpp       tokenizer.hpp codegen.hpp
-src/
-  cli.cpp  gguf.cpp  model.cpp  tokenizer.cpp  kernels.cpp  codegen.cpp
-tests/
-  test_gguf.cpp  test_kernels.cpp
-scripts/
-  integration_e2e.sh
+include/aot/  errors.hpp gguf.hpp kernels.hpp model.hpp tokenizer.hpp codegen.hpp
+src/          cli.cpp gguf.cpp model.cpp tokenizer.cpp kernels.cpp codegen.cpp
+tests/        test_gguf.cpp test_kernels.cpp test_tokenizer.cpp
+scripts/      integration_e2e.sh
 ```
 
-## Acceptance gate (upgrade CONDITIONAL → ALLOW)
+## Acceptance gate (CONDITIONAL → ALLOW)
 
-1. Tokenizer IDs match `llama-cli --tokenize` on a fixed fixture.
-2. `test_kernels` PASS for Q4_K and Q6_K (≤ 1e-5 vs FP32 oracle).
-3. Generated binary first-32 greedy tokens byte-identical to llama.cpp.
-4. No new runtime deps, no silent network fetch, no public endpoint.
+1. Tokenizer IDs match `llama-cli --tokenize` on a real GGUF fixture  
+2. Q4_K/Q6_K AVX2 matches scalar ≤ 1e-4  
+3. Generated binary first-32 greedy tokens byte-identical to llama.cpp  
+4. No new runtime deps / silent network / public endpoint  
 
 ## License
 

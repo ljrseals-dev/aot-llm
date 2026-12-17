@@ -65,6 +65,12 @@ public:
   uint64_t get_u64(const std::string& key, uint64_t def = 0) const;
   float get_f32(const std::string& key, float def = 0.f) const;
   bool has_key(const std::string& key) const;
+  bool get_bool(const std::string& key, bool def = false) const;
+
+  // Array metadata accessors (GGUF_TYPE_ARRAY)
+  std::vector<std::string> get_string_array(const std::string& key) const;
+  std::vector<float>       get_f32_array(const std::string& key) const;
+  std::vector<int32_t>     get_i32_array(const std::string& key) const;
 
   // Architecture helpers
   std::string architecture() const;
